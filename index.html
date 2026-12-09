@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GREEN-API</title>
+  <style>
+    :root {
+      --green: #1a7a3c;
+      --border: #c9ccd1;
+      --bg: #ffffff;
+      --text: #1d1f23;
+      --muted: #6b7280;
+      --panel: #f6f7f8;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --green: #3fb36a;
+        --border: #3a3d44;
+        --bg: #17181b;
+        --text: #e8e9eb;
+        --muted: #9aa0a9;
+        --panel: #1f2125;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .page {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32px 20px;
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      gap: 32px;
+    }
+    .controls { display: flex; flex-direction: column; gap: 10px; }
+    .group { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      font: inherit;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    textarea { resize: vertical; min-height: 84px; }
+    button {
+      padding: 11px 12px;
+      font: inherit;
+      font-weight: 600;
+      color: #fff;
+      background: var(--green);
+      border: 0;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:disabled { opacity: .6; cursor: progress; }
+    input:focus-visible, textarea:focus-visible, button:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
+    }
+    .output { display: flex; flex-direction: column; gap: 8px; min-height: 480px; }
+    .output label { font-style: italic; color: var(--muted); }
+    #response {
+      flex: 1;
+      min-height: 440px;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+      background: var(--panel);
+      resize: none;
+    }
+    @media (max-width: 700px) {
+      .page { grid-template-columns: 1fr; }
+      .output { min-height: 320px; }
+      #response { min-height: 300px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="controls">
+      <div class="group">
+        <input id="idInstance" type="text" placeholder="idInstance" autocomplete="off" inputmode="numeric">
+        <input id="apiToken" type="password" placeholder="ApiTokenInstance" autocomplete="off">
+      </div>
+
+      <div class="group">
+        <button id="btnSettings" type="button">getSettings</button>
+        <button id="btnState" type="button">getStateInstance</button>
+      </div>
+
+      <div class="group">
+        <input id="msgPhone" type="text" placeholder="77771234567" inputmode="numeric" autocomplete="off">
+        <textarea id="msgText" placeholder="Hello World!"></textarea>
+        <button id="btnSend" type="button">sendMessage</button>
+      </div>
+
+      <div class="group">
+        <input id="filePhone" type="text" placeholder="77771234567" inputmode="numeric" autocomplete="off">
+        <input id="fileUrl" type="text" placeholder="https://my.site.com/img/horse.png" autocomplete="off">
+        <button id="btnFile" type="button">sendFileByUrl</button>
+      </div>
+    </section>
+
+    <section class="output">
+      <label for="response">Ответ:</label>
+      <textarea id="response" readonly></textarea>
+    </section>
+  </main>
+
+  <script>
+    const API_HOST = "https://api.green-api.com";
+    const $ = (id) => document.getElementById(id);
+    const out = $("response");
+    const buttons = document.querySelectorAll("button");
+
+    function show(data) {
+      out.value = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+    }
+
+    function credentials() {
+      const id = $("idInstance").value.trim();
+      const token = $("apiToken").value.trim();
+      if (!id || !token) {
+        show({ error: "Введите idInstance и ApiTokenInstance" });
+        return null;
+      }
+      return { id, token };
+    }
+
+    function chatId(raw) {
+      const digits = raw.replace(/\D/g, "");
+      return digits ? digits + "@c.us" : "";
+    }
+
+    async function call(method, httpMethod, body) {
+      const c = credentials();
+      if (!c) return;
+      const url = `${API_HOST}/waInstance${c.id}/${method}/${c.token}`;
+      buttons.forEach((b) => (b.disabled = true));
+      show("Загрузка...");
+      try {
+        const res = await fetch(url, {
+          method: httpMethod,
+          headers: body ? { "Content-Type": "application/json" } : undefined,
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch { data = text; }
+        show(res.ok ? data : { status: res.status, response: data });
+      } catch (e) {
+        show({ error: "Не удалось выполнить запрос", details: String(e) });
+      } finally {
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    }
+
+    $("btnSettings").addEventListener("click", () => call("getSettings", "GET"));
+    $("btnState").addEventListener("click", () => call("getStateInstance", "GET"));
+
+    $("btnSend").addEventListener("click", () => {
+      const id = chatId($("msgPhone").value);
+      const message = $("msgText").value.trim();
+      if (!id || !message) return show({ error: "Укажите номер и текст сообщения" });
+      call("sendMessage", "POST", { chatId: id, message });
+    });
+
+    $("btnFile").addEventListener("click", () => {
+      const id = chatId($("filePhone").value);
+      const urlFile = $("fileUrl").value.trim();
+      if (!id || !urlFile) return show({ error: "Укажите номер и ссылку на файл" });
+      const fileName = urlFile.split("?")[0].split("/").pop() || "file";
+      call("sendFileByUrl", "POST", { chatId: id, urlFile, fileName });
+    });
+  </script>
+</body>
+</html>
